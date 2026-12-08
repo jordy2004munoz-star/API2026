@@ -1,122 +1,235 @@
-import { conmysql } from "../bd.js"
+import { conpg } from "../bd.js";
 
-//listar los productos "select * from productos"
-export const getProductos=async (req,res)=>{
-        try {
-            const [result]= await conmysql.query('select * from productos')
-            res.json({
-                total: result.length,
-                data:result
-            });
+export const getProductos = async (req, res) => {
+    try {
+        const result = await conpg.query(
+            "SELECT * FROM productos ORDER BY prod_id"
+        );
+        return res.json({
+            total: result.rowCount,
+            data: result.rows
+        });
     } catch (error) {
-        return res.status(500).json({message:"Error al consultar productos"})
+        console.error("Error al listar productos:", error);
+        return res.status(500).json({
+            message: "Error al consultar productos"
+        });
     }
-    }
+};
 
-// buscar por id
 export const getProductoXID = async (req, res) => {
     try {
-        const [result] = await conmysql.query(
-            'SELECT * FROM productos WHERE prod_id = ?', [req.params.id]
-        );     
-        if (result.length <= 0) {
+        const result = await conpg.query(
+            "SELECT * FROM productos WHERE prod_id = $1",
+            [req.params.id]
+        );
+
+        if (result.rowCount === 0) {
             return res.status(404).json({
-                total: result.length,
-                message: "producto no encontrado"
+                total: 0,
+                message: "Producto no encontrado"
             });
         }
-        res.json({
-            total: result.length,
-            data: result
+
+        return res.json({
+            total: result.rowCount,
+            data: result.rows
         });
     } catch (error) {
-        console.error(error); // Agrega un log del error
-        return res.status(500).json({ message: "Error en el servidor" });
+        console.error("Error al consultar producto:", error);
+        return res.status(500).json({
+            message: "Error al consultar el producto"
+        });
     }
 };
 
-
-//post insertar un cliente
-export const postInsertarproducto= async(req,res)=>{
+export const postInsertarproducto = async (req, res) => {
     try {
-         const {prod_codigo,prod_nombre,prod_stock,prod_precio,prod_activo,prod_imagen}=req.body
-         //console.log(req.body)
-         const [result]= await conmysql.query(
-            'insert into productos(prod_codigo,prod_nombre,prod_stock,prod_precio,prod_activo,prod_imagen) values (?,?,?,?,?,?)',
-            [prod_codigo,prod_nombre,prod_stock,prod_precio,prod_activo,prod_imagen]
-         )
-         res.send({prod_id:result.insertId})
+        const {
+            prod_codigo,
+            prod_nombre,
+            prod_stock,
+            prod_precio,
+            prod_activo,
+            prod_imagen
+        } = req.body;
 
-    } catch (error) {
-        return res.status(500).json({message:"Error en el servidor"});
-    }
-}
+        if (!prod_codigo || !prod_nombre || prod_stock === undefined || prod_precio === undefined) {
+            return res.status(400).json({
+                message: "Código, nombre, stock y precio son obligatorios"
+            });
+        }
 
-//put cliente
-export const putProducto= async(req,res)=>{
-    try {
-         const {id}=req.params
-         console.log(id)
-         const {prod_codigo,prod_nombre,prod_stock,prod_precio,prod_activo,prod_imagen}=req.body
-         console.log(req.body)
-         const [result]= await conmysql.query(
-            'update productos set prod_codigo=?,prod_nombre=?,prod_stock=?,prod_precio=?,prod_activo=?,prod_imagen=? where prod_id=? ',
-            [prod_codigo,prod_nombre,prod_stock,prod_precio,prod_activo,prod_imagen,id]
-         )
-         res.send({message: "producto modificado"})
-
-    } catch (error) {
-        return res.status(500).json({message:"Error en el servidor"});
-    }
-}
-
-// Actualizar parcialmente un producto (PATCH)
-export const patchProducto = async (req, res) => {
-    try {
-        const { id } = req.params;
-        const { prod_codigo, prod_nombre, prod_stock, prod_precio, prod_activo, prod_imagen } = req.body;
-        const [result] = await conmysql.query(
-            `UPDATE productos SET 
-                prod_codigo = IFNULL(?, prod_codigo),
-                prod_nombre = IFNULL(?, prod_nombre),
-                prod_stock = IFNULL(?, prod_stock),
-                prod_precio = IFNULL(?, prod_precio),
-                prod_activo = IFNULL(?, prod_activo),
-                prod_imagen = IFNULL(?, prod_imagen) 
-            WHERE prod_id = ?`,
-            [prod_codigo, prod_nombre, prod_stock, prod_precio, prod_activo, prod_imagen, id]
+        const result = await conpg.query(
+            `INSERT INTO productos
+                (prod_codigo, prod_nombre, prod_stock, prod_precio,
+                 prod_activo, prod_imagen)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             RETURNING prod_id`,
+            [
+                prod_codigo,
+                prod_nombre,
+                prod_stock,
+                prod_precio,
+                prod_activo ?? true,
+                prod_imagen ?? null
+            ]
         );
-        res.json({
-            message: "Producto actualizado parcialmente"
+
+        return res.status(201).json({
+            message: "Producto creado correctamente",
+            prod_id: result.rows[0].prod_id
         });
     } catch (error) {
-        console.error(error);
-        return res.status(500).json({ message: "Error en el servidor" });
+        console.error("Error al crear producto:", error);
+        if (error.code === "23505") {
+            return res.status(409).json({
+                message: "Ya existe un producto con ese código"
+            });
+        }
+        return res.status(500).json({
+            message: "Error al crear el producto"
+        });
     }
 };
 
-// Eliminar un producto
-export const deleteProducto = async (req, res) => {
+export const putProducto = async (req, res) => {
     try {
-        const { id } = req.params;
-        const [result] = await conmysql.query(
-            'DELETE FROM productos WHERE prod_id = ?',
-            [id]
+        const {
+            prod_codigo,
+            prod_nombre,
+            prod_stock,
+            prod_precio,
+            prod_activo,
+            prod_imagen
+        } = req.body;
+
+        const result = await conpg.query(
+            `UPDATE productos
+             SET prod_codigo = $1,
+                 prod_nombre = $2,
+                 prod_stock = $3,
+                 prod_precio = $4,
+                 prod_activo = $5,
+                 prod_imagen = $6
+             WHERE prod_id = $7
+             RETURNING prod_id`,
+            [
+                prod_codigo,
+                prod_nombre,
+                prod_stock,
+                prod_precio,
+                prod_activo,
+                prod_imagen ?? null,
+                req.params.id
+            ]
         );
 
-        if (result.affectedRows <= 0) {
+        if (result.rowCount === 0) {
             return res.status(404).json({
                 message: "Producto no encontrado"
             });
         }
 
-        res.json({
-            message: "Producto eliminado"
+        return res.json({
+            message: "Producto modificado correctamente"
         });
     } catch (error) {
-        console.error(error);
+        console.error("Error al modificar producto:", error);
+        if (error.code === "23505") {
+            return res.status(409).json({
+                message: "Ya existe un producto con ese código"
+            });
+        }
         return res.status(500).json({
-            message: "Error en el servidor"
+            message: "Error al modificar el producto"
+        });
+    }
+};
+
+export const patchProducto = async (req, res) => {
+    try {
+        const campos = [
+            "prod_codigo",
+            "prod_nombre",
+            "prod_stock",
+            "prod_precio",
+            "prod_activo",
+            "prod_imagen"
+        ];
+        const asignaciones = [];
+        const valores = [];
+
+        for (const campo of campos) {
+            if (Object.prototype.hasOwnProperty.call(req.body, campo)) {
+                valores.push(req.body[campo]);
+                asignaciones.push(`${campo} = $${valores.length}`);
+            }
+        }
+
+        if (asignaciones.length === 0) {
+            return res.status(400).json({
+                message: "No se enviaron campos para actualizar"
+            });
+        }
+
+        valores.push(req.params.id);
+
+        const result = await conpg.query(
+            `UPDATE productos
+             SET ${asignaciones.join(", ")}
+             WHERE prod_id = $${valores.length}
+             RETURNING prod_id`,
+            valores
+        );
+
+        if (result.rowCount === 0) {
+            return res.status(404).json({
+                message: "Producto no encontrado"
+            });
+        }
+
+        return res.json({
+            message: "Producto actualizado parcialmente"
+        });
+    } catch (error) {
+        console.error("Error al actualizar producto:", error);
+        if (error.code === "23505") {
+            return res.status(409).json({
+                message: "Ya existe un producto con ese código"
+            });
+        }
+        return res.status(500).json({
+            message: "Error al actualizar el producto"
+        });
+    }
+};
+
+export const deleteProducto = async (req, res) => {
+    try {
+        const result = await conpg.query(
+            "DELETE FROM productos WHERE prod_id = $1 RETURNING prod_id",
+            [req.params.id]
+        );
+
+        if (result.rowCount === 0) {
+            return res.status(404).json({
+                message: "Producto no encontrado"
+            });
+        }
+
+        return res.json({
+            message: "Producto eliminado correctamente"
+        });
+    } catch (error) {
+        console.error("Error al eliminar producto:", error);
+        if (error.code === "23503") {
+            return res.status(409).json({
+                message: "No se puede eliminar el producto porque está relacionado con pedidos"
+            });
+        }
+        return res.status(500).json({
+            message: "Error al eliminar el producto"
         });
     }
 };

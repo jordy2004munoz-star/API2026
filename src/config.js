@@ -1,10 +1,7 @@
-import { config } from "dotenv"
-config();
-export const BD_HOST=process.env.BD_HOST
-export const BD_DATABASE=process.env.BD_DATABASE
-export const BD_USER=process.env.BD_USER
-export const BD_PASSWORD=process.env.BD_PASSWORD
-export const BD_PORT=process.env.BD_PORT
-export const PORT=process.env.PORT
+import dotenv from "dotenv";
 
+dotenv.config();
+
+export const DATABASE_URL = process.env.DATABASE_URL;
+export const PORT = process.env.PORT || 3000;
 export const JWT_SECRET = process.env.JWT_SECRET;

@@ -1,35 +1,31 @@
-import jwt from 'jsonwebtoken';
+import jwt from "jsonwebtoken";
+import { JWT_SECRET } from "../config.js";
 
 export const verificarToken = (req, res, next) => {
     try {
         const authorization = req.headers.authorization;
 
-        if (!authorization) {
+        if (!authorization || !authorization.startsWith("Bearer ")) {
             return res.status(401).json({
-                message: 'No se proporcionó un token'
+                message: "No se proporcionó un token Bearer"
             });
         }
 
-        const token = authorization.split(' ')[1];
-
-        if (!token) {
-            return res.status(401).json({
-                message: 'Token no válido'
+        if (!JWT_SECRET) {
+            console.error("JWT_SECRET no está configurado");
+            return res.status(500).json({
+                message: "La configuración de autenticación está incompleta"
             });
         }
 
-        const decoded = jwt.verify(
-            token,
-            process.env.JWT_SECRET
-        );
+        const token = authorization.substring(7);
+        const decoded = jwt.verify(token, JWT_SECRET);
 
         req.usuario = decoded;
-
-        next();
-
+        return next();
     } catch (error) {
         return res.status(401).json({
-            message: 'Token inválido o expirado'
+            message: "Token inválido o expirado"
         });
     }
 };

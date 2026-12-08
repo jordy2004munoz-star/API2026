@@ -1,22 +1,27 @@
+import { conpg } from "../bd.js";
+import { JWT_SECRET } from "../config.js";
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
 
-import { conmysql } from '../bd.js';
-import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
-
-// LOGIN
 export const login = async (req, res) => {
     try {
         const { usuario, clave } = req.body;
 
         if (!usuario || !clave) {
             return res.status(400).json({
-                message: 'Ingrese usuario y contraseña'
+                message: "Ingrese usuario y contraseña"
             });
         }
 
-        // 1. Buscar usuario y rol
-        const [usuarios] = await conmysql.query(`
-            SELECT
+        if (!JWT_SECRET) {
+            console.error("JWT_SECRET no está configurado");
+            return res.status(500).json({
+                message: "La configuración de autenticación está incompleta"
+            });
+        }
+
+        const consultaUsuario = await conpg.query(
+            `SELECT
                 u.usr_id,
                 u.usr_usuario,
                 u.usr_clave,
@@ -25,29 +30,28 @@ export const login = async (req, res) => {
                 u.usr_activo,
                 r.rol_id,
                 r.rol_nombre
-            FROM usuarios u
-            INNER JOIN roles r ON u.rol_id = r.rol_id
-            WHERE u.usr_usuario = ?
-            AND r.rol_activo = 1
-            LIMIT 1
-        `, [usuario]);
+             FROM usuarios u
+             INNER JOIN roles r ON u.rol_id = r.rol_id
+             WHERE u.usr_usuario = $1
+               AND r.rol_activo = TRUE
+             LIMIT 1`,
+            [usuario]
+        );
 
-        if (usuarios.length === 0) {
+        if (consultaUsuario.rows.length === 0) {
             return res.status(401).json({
-                message: 'Usuario o contraseña incorrectos'
+                message: "Usuario o contraseña incorrectos"
             });
         }
 
-        const user = usuarios[0];
+        const user = consultaUsuario.rows[0];
 
-        // 2. Verificar si está activo
-        if (user.usr_activo !== 1) {
+        if (user.usr_activo !== true) {
             return res.status(403).json({
-                message: 'El usuario se encuentra desactivado'
+                message: "El usuario se encuentra desactivado"
             });
         }
 
-        // 3. Comparar contraseña
         const passwordCorrecta = await bcrypt.compare(
             clave,
             user.usr_clave
@@ -55,13 +59,12 @@ export const login = async (req, res) => {
 
         if (!passwordCorrecta) {
             return res.status(401).json({
-                message: 'Usuario o contraseña incorrectos'
+                message: "Usuario o contraseña incorrectos"
             });
         }
 
-        // 4. Consultar los menús permitidos para su rol
-        const [menus] = await conmysql.query(`
-            SELECT
+        const consultaMenus = await conpg.query(
+            `SELECT
                 m.men_id,
                 m.men_nombre,
                 m.men_url,
@@ -72,19 +75,18 @@ export const login = async (req, res) => {
                 rm.rme_crear,
                 rm.rme_editar,
                 rm.rme_eliminar
-            FROM roles_menus rm
-            INNER JOIN menus m
-                ON rm.men_id = m.men_id
-            WHERE rm.rol_id = ?
-              AND rm.rme_ver = 1
-              AND m.men_activo = 1
-            ORDER BY m.men_orden, m.men_id
-        `, [user.rol_id]);
+             FROM roles_menus rm
+             INNER JOIN menus m ON rm.men_id = m.men_id
+             WHERE rm.rol_id = $1
+               AND rm.rme_ver = TRUE
+               AND m.men_activo = TRUE
+             ORDER BY m.men_orden, m.men_id`,
+            [user.rol_id]
+        );
 
-        // 5. Construir menú jerárquico
         const mapa = {};
 
-        menus.forEach(menu => {
+        consultaMenus.rows.forEach((menu) => {
             mapa[menu.men_id] = {
                 id: menu.men_id,
                 nombre: menu.men_nombre,
@@ -104,20 +106,16 @@ export const login = async (req, res) => {
 
         const menuFinal = [];
 
-        menus.forEach(menu => {
+        consultaMenus.rows.forEach((menu) => {
             const elemento = mapa[menu.men_id];
 
-            if (
-                menu.men_padre !== null &&
-                mapa[menu.men_padre]
-            ) {
+            if (menu.men_padre !== null && mapa[menu.men_padre]) {
                 mapa[menu.men_padre].hijos.push(elemento);
             } else {
                 menuFinal.push(elemento);
             }
         });
 
-        // 6. Generar token
         const token = jwt.sign(
             {
                 id: user.usr_id,
@@ -125,13 +123,12 @@ export const login = async (req, res) => {
                 rol_id: user.rol_id,
                 rol: user.rol_nombre
             },
-            process.env.JWT_SECRET,
-            { expiresIn: '8h' }
+            JWT_SECRET,
+            { expiresIn: "8h" }
         );
 
-        // 7. Respuesta
         return res.status(200).json({
-            message: 'Inicio de sesión exitoso',
+            message: "Inicio de sesión exitoso",
             token,
             usuario: {
                 id: user.usr_id,
@@ -143,13 +140,10 @@ export const login = async (req, res) => {
             },
             menu: menuFinal
         });
-
     } catch (error) {
-        console.error('Error en login:', error);
-
+        console.error("Error en login:", error);
         return res.status(500).json({
-            message: 'Error al iniciar sesión',
-            error: error.message
+            message: "Error al iniciar sesión"
         });
     }
 };
