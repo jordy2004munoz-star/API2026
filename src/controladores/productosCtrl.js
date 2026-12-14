@@ -1,4 +1,3 @@
-import { conpg } from "../bd.js";
 //import nuevas 
 import { conpg } from "../bd.js";
 import cloudinary from "../config/cloudinary.js";
