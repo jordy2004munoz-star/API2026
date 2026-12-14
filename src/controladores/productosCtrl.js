@@ -1,4 +1,28 @@
 import { conpg } from "../bd.js";
+//import nuevas 
+import { conpg } from "../bd.js";
+import cloudinary from "../config/cloudinary.js";
+import { Readable } from "node:stream";
+
+const subirACloudinary = (archivo) => {
+    return new Promise((resolve, reject) => {
+        const stream = cloudinary.uploader.upload_stream(
+            {
+                folder: "appTienda/productos",
+                resource_type: "image"
+            },
+            (error, resultado) => {
+                if (error) {
+                    return reject(error);
+                }
+
+                resolve(resultado.secure_url);
+            }
+        );
+
+        Readable.from(archivo.buffer).pipe(stream);
+    });
+};
 
 export const getProductos = async (req, res) => {
     try {
@@ -50,14 +74,25 @@ export const postInsertarproducto = async (req, res) => {
             prod_nombre,
             prod_stock,
             prod_precio,
-            prod_activo,
-            prod_imagen
+            prod_activo
         } = req.body;
 
-        if (!prod_codigo || !prod_nombre || prod_stock === undefined || prod_precio === undefined) {
+        if (
+            !prod_codigo ||
+            !prod_nombre ||
+            prod_stock === undefined ||
+            prod_precio === undefined
+        ) {
             return res.status(400).json({
                 message: "Código, nombre, stock y precio son obligatorios"
             });
+        }
+
+        let imagenUrl = req.body.prod_imagen || null;
+
+        // Si se seleccionó una imagen, subirla a Cloudinary.
+        if (req.file) {
+            imagenUrl = await subirACloudinary(req.file);
         }
 
         const result = await conpg.query(
@@ -69,24 +104,32 @@ export const postInsertarproducto = async (req, res) => {
             [
                 prod_codigo,
                 prod_nombre,
-                prod_stock,
-                prod_precio,
-                prod_activo ?? true,
-                prod_imagen ?? null
+                Number(prod_stock),
+                Number(prod_precio),
+                prod_activo === undefined
+                    ? true
+                    : prod_activo === "false" || prod_activo === false
+                        ? false
+                        : true,
+                imagenUrl
             ]
         );
 
         return res.status(201).json({
             message: "Producto creado correctamente",
-            prod_id: result.rows[0].prod_id
+            prod_id: result.rows[0].prod_id,
+            prod_imagen: imagenUrl
         });
+
     } catch (error) {
         console.error("Error al crear producto:", error);
+
         if (error.code === "23505") {
             return res.status(409).json({
                 message: "Ya existe un producto con ese código"
             });
         }
+
         return res.status(500).json({
             message: "Error al crear el producto"
         });
