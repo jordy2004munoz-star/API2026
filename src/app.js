@@ -11,7 +11,10 @@ const app = express();
 const corsOptions = {
     origin: [
         "http://localhost:8100",
-        "http://127.0.0.1:8100"
+        "http://127.0.0.1:8100",
+        "capacitor://localhost",
+        "http://localhost",
+        "https://localhost"
     ],
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
